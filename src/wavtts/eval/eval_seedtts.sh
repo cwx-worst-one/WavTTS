@@ -15,7 +15,7 @@ cfg_strength=3.0
 timestep_mapping="power"
 timestep_power=2.0
 shift="3.0"
-RESULTS_ROOT=./results/WavTTS
+RESULTS_ROOT=./results/WavTTS  # Use ./results/WavTTS_v1 for WavTTS v1
 GPUS="[0,1,2,3,4,5,6,7]"
 
 LOCAL=""

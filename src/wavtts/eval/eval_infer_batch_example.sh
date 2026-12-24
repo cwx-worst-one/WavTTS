@@ -3,6 +3,7 @@
 # WavTTS batch inference examples.
 # Use an explicit checkpoint path because WavTTS configs no longer include legacy model fallbacks.
 
+# Default original WavTTS (for WavTTS v1 with NPM + Online REPA, set MODEL_NAME=WavTTS_v1 and CKPT_PATH="hf://worstchan/WavTTS/WavTTS_v1.pt")
 CKPT_PATH="hf://worstchan/WavTTS/model_1200000.pt"
 MODEL_NAME=WavTTS
 GPU_NUMS=8

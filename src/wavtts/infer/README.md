@@ -5,7 +5,7 @@ WavTTS supports zero-shot TTS from a reference audio prompt via either command-l
 > **💡 Tip for Reference Audio:**
 > For optimal results, use a short reference clip, preferably under 12 seconds. We also recommend leaving a brief silence at the end of the clip to avoid truncating the prompt mid-word.
 
-The pretrained checkpoint and matching vocabulary are available on [🤗 Hugging Face](https://huggingface.co/worstchan/WavTTS) and the checkpoint will be downloaded automatically when using the default configuration. To use a local checkpoint, specify its path with the `ckpt_file` parameter.
+The pretrained checkpoints (`WavTTS` by default, and `WavTTS_v1` with NPM + Online REPA) and matching vocabulary are available on [🤗 Hugging Face](https://huggingface.co/worstchan/WavTTS) and are downloaded automatically based on `--model`. To use a local checkpoint, specify its path with the `ckpt_file` parameter.
 
 
 ## CLI Inference
@@ -25,7 +25,7 @@ wavtts_infer-cli \
   --ref_text "Some call me nature, others call me mother nature." \
   --gen_text "The text you want WavTTS to synthesize."
 ```
-*(Optional: Use `--model_cfg` instead of `--model` to provide an explicit YAML model config path.)*
+*(Optional: Pass `--model WavTTS_v1` to use WavTTS v1, or use `--model_cfg` to provide an explicit YAML model config path.)*
 
 ### B. TOML Configuration
 

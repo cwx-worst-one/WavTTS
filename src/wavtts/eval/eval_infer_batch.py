@@ -34,7 +34,12 @@ target_rms = 0.1    # 0.1, 0.12
 
 
 rel_path = str(files("wavtts").joinpath("../../"))
-DEFAULT_CKPT_FILE = "hf://worstchan/WavTTS/model_1200000.pt"
+DEFAULT_MODEL = "WavTTS"
+DEFAULT_CKPT_FILES = {
+    "WavTTS": "hf://worstchan/WavTTS/model_1200000.pt",
+    "WavTTS_v1": "hf://worstchan/WavTTS/WavTTS_v1.pt",
+}
+DEFAULT_CKPT_FILE = DEFAULT_CKPT_FILES[DEFAULT_MODEL]
 DEFAULT_VOCAB_FILE = str(files("wavtts").joinpath("infer/examples/vocab.txt"))
 
 
@@ -71,7 +76,12 @@ def main():
         help="Directory containing original LJSpeech wavs. Only used when truth duration is enabled.",
     )
 
-    parser.add_argument("--ckpt_path", default=DEFAULT_CKPT_FILE, type=str)
+    parser.add_argument(
+        "--ckpt_path",
+        default=None,
+        type=str,
+        help="Path or cached_path URI to checkpoint. Leave unset to use the default checkpoint for --expname.",
+    )
     parser.add_argument(
         "--vocab_file",
         default=DEFAULT_VOCAB_FILE,
@@ -281,7 +291,7 @@ def main():
     #         ckpt_path = ckpt_prefix + ".safetensors"
     #     else:
     #         raise ValueError("The checkpoint does not exist or cannot be found in given location.")
-    ckpt_path = args.ckpt_path or DEFAULT_CKPT_FILE
+    ckpt_path = args.ckpt_path or DEFAULT_CKPT_FILES.get(exp_name, DEFAULT_CKPT_FILE)
     if ckpt_path.startswith(("hf://", "http://", "https://")):
         ckpt_path = str(cached_path(ckpt_path))
 

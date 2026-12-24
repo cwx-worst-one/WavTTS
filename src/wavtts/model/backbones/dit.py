@@ -21,6 +21,7 @@ from wavtts.model.modules import (
     ConvNeXtV2Block,
     ConvPositionEmbedding,
     DiTBlock,
+    SpeechAlignMLP,
     TimestepEmbedding,
     precompute_freqs_cis,
 )
@@ -198,6 +199,9 @@ class DiT(nn.Module):
         use_audio_proj: bool = False,
         audio_proj_dim: int | None = None,
         audio_proj_hidden: int | None = None,
+        speech_align_depth: int = -1,
+        z_dim: list[int] | tuple[int, ...] = (768,),
+        align_mlp_dim: int = 2048,
     ):
         super().__init__()
 
@@ -246,6 +250,17 @@ class DiT(nn.Module):
         self.proj_out_dim = wav_frame_len
         self.proj_out = nn.Linear(dim, wav_frame_len)
         self.proj_out_output_layer = self.proj_out
+
+        self.speech_align_depth = speech_align_depth
+        if speech_align_depth > 0:
+            self.speech_align_layers = nn.ModuleList(
+                [
+                    SpeechAlignMLP([1, 1], in_channels=self.dim, channels=align_mlp_dim, out_channels=dim_z)
+                    for dim_z in z_dim
+                ]
+            )
+        else:
+            self.speech_align_layers = None
 
         self.checkpoint_activations = checkpoint_activations
 
@@ -385,6 +400,7 @@ class DiT(nn.Module):
         cfg_infer: bool = False,  # cfg inference, pack cond & uncond forward
         cache: bool = False,
         lens: int["b"] | None = None,
+        zs_lens: int["b"] | None = None,
     ):
         if x.ndim != 2 or cond.ndim != 2:
             raise ValueError(f"WavTTS DiT expects raw waveform x/cond [B, N], got {x.ndim}D and {cond.ndim}D.")
@@ -422,12 +438,17 @@ class DiT(nn.Module):
         if self.long_skip_connection is not None:
             residual = x
             
+        zs_speech = None
         for i, block in enumerate(self.transformer_blocks):
             if self.checkpoint_activations:
                 # https://pytorch.org/docs/stable/checkpoint.html#torch.utils.checkpoint.checkpoint
                 x = torch.utils.checkpoint.checkpoint(self.ckpt_wrapper(block), x, t, mask, rope, use_reentrant=False)
             else:
                 x = block(x, t, mask=mask, rope=rope)
+
+            if self.training and self.speech_align_layers is not None:
+                if zs_lens is not None and (i + 1) == self.speech_align_depth:
+                    zs_speech = [proj(x, zs_lens) for proj in self.speech_align_layers]
 
         if self.long_skip_connection is not None:
             x = self.long_skip_connection(torch.cat((x, residual), dim=-1))
@@ -437,4 +458,4 @@ class DiT(nn.Module):
 
         output = self._tokens_to_wav(output, target_num_samples=target_num_samples)
 
-        return output, None, None
+        return output, zs_speech, None

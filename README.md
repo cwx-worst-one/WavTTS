@@ -29,7 +29,7 @@ WavTTS is an end-to-end zero-shot TTS framework that generates speech directly i
 
 ## 🚀 News
 
-- **[2026-12]**: 🎉 WavTTS has been accepted to **AAAI 2027**! We are also preparing to release **WavTTS v1**, which improves speaker similarity by mitigating speaker drift through Noisy Prompt Masking (NPM). Stay tuned!
+- **[2026-12]**: 🎉 WavTTS has been accepted to **AAAI 2027**! We have also released **WavTTS v1** (`WavTTS_v1`), which combines Noisy Prompt Masking (NPM) and online representation alignment (REPA) to mitigate speaker drift and improve speaker similarity while keeping the original `WavTTS` as the default.
 - **[2026-06]**: We have released the WavTTS codebase along with the official 16 kHz checkpoint.
 
 
@@ -56,7 +56,10 @@ pip install -e .
 
 ## 📦 Model Checkpoints
 
-The official WavTTS checkpoint is available on Hugging Face: [WavTTS 🤗](https://huggingface.co/worstchan/WavTTS). The default checkpoint supports 16 kHz zero-shot TTS inference and will be downloaded automatically the first time you run the inference script.
+The official WavTTS checkpoints are available on Hugging Face: [WavTTS 🤗](https://huggingface.co/worstchan/WavTTS). Both checkpoints support 16 kHz zero-shot TTS inference and are downloaded automatically on first run:
+
+- **`WavTTS` (default)**: Original WavTTS checkpoint (`hf://worstchan/WavTTS/model_1200000.pt`, config `src/wavtts/configs/WavTTS.yaml`).
+- **`WavTTS_v1`**: WavTTS v1 with Noisy Prompt Masking (NPM) and online WavLM representation alignment (REPA) (`hf://worstchan/WavTTS/WavTTS_v1.pt`, config `src/wavtts/configs/WavTTS_v1.yaml`), which masks prompt positions in the noisy latent $x_t$ during training and inference to mitigate speaker drift and improve speaker similarity (REPA is training-only and adds no inference overhead).
 
 ## 🚀 Inference
 
@@ -69,6 +72,16 @@ Generate speech using a short reference audio prompt. CLI arguments will automat
 ```bash
 wavtts_infer-cli \
   --model WavTTS \
+  --ref_audio "provide_prompt_wav_path_here.wav" \
+  --ref_text "The content, subtitle, or transcription of the reference audio." \
+  --gen_text "The text you want WavTTS to synthesize."
+```
+
+To use **WavTTS v1 (NPM + REPA)** instead of the default original model, pass `--model WavTTS_v1`:
+
+```bash
+wavtts_infer-cli \
+  --model WavTTS_v1 \
   --ref_audio "provide_prompt_wav_path_here.wav" \
   --ref_text "The content, subtitle, or transcription of the reference audio." \
   --gen_text "The text you want WavTTS to synthesize."
@@ -118,6 +131,7 @@ accelerate config
 
 # Step 2: Launch training using a Hydra config
 # YAML configuration files are located under the src/wavtts/configs/ directory.
+# Use WavTTS.yaml for original WavTTS (default) or WavTTS_v1.yaml for WavTTS v1 (NPM + REPA).
 accelerate launch src/wavtts/train/train.py --config-name WavTTS.yaml
 
 # Example with inline overrides:

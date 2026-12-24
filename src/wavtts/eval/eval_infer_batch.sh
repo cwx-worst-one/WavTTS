@@ -4,7 +4,7 @@ export PYTHONWARNINGS="ignore::UserWarning,ignore::FutureWarning"
 export MASTER_PORT=53721
 export CUDA_VISIBLE_DEVICES="0,1,2,3,4,5,6,7"
 
-# Configuration parameters
+# Configuration parameters (set MODEL_NAME=WavTTS_v1 and CKPT_FILE="hf://worstchan/WavTTS/WavTTS_v1.pt" for WavTTS v1)
 MODEL_NAME=WavTTS
 RESULT_MODEL_NAME="${MODEL_NAME}"
 SEEDS=(0)

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Model Configuration
+# Model Configuration (use "WavTTS_v1" for WavTTS v1 with NPM + Online REPA)
 MODEL_NAME="WavTTS"
-MODEL_CFG="src/wavtts/configs/WavTTS.yaml"
+MODEL_CFG="src/wavtts/configs/${MODEL_NAME}.yaml"
 
 # Zero-shot TTS Configuration
 VOCAB_FILE="infer/examples/vocab.txt"
@@ -27,6 +27,7 @@ mkdir -p "${OUTPUT_DIR}"
 export PYTHONPATH="$(pwd)/src${PYTHONPATH:+:${PYTHONPATH}}"
 
 python src/wavtts/infer/infer_cli.py \
+    --model "${MODEL_NAME}" \
     --model_cfg "${MODEL_CFG}" \
     --ref_audio "${REF_AUDIO}" \
     --ref_text "${REF_TEXT}" \

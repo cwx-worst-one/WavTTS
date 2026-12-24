@@ -42,6 +42,7 @@ To run batch inference and evaluation, execute the following commands:
 accelerate config
 
 # Generate audio only, skipping metric calculation.
+# (Defaults to WavTTS; set MODEL_NAME=WavTTS_v1 and CKPT_FILE="hf://worstchan/WavTTS/WavTTS_v1.pt" in eval_infer_batch.sh for WavTTS v1.)
 bash src/wavtts/eval/eval_infer_batch.sh --infer-only
 
 # Generate audio and calculate objective metrics automatically.

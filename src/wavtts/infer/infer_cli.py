@@ -35,7 +35,8 @@ from wavtts.infer.utils_infer import (
 
 DEFAULT_MODEL = "WavTTS"
 DEFAULT_CKPT_FILES = {
-    DEFAULT_MODEL: "hf://worstchan/WavTTS/model_1200000.pt",
+    "WavTTS": "hf://worstchan/WavTTS/model_1200000.pt",
+    "WavTTS_v1": "hf://worstchan/WavTTS/WavTTS_v1.pt",
 }
 
 
@@ -279,15 +280,17 @@ if save_chunk:
 
 # load TTS model
 
-model_cfg = OmegaConf.load(
-    args.model_cfg or config.get("model_cfg", str(files("wavtts").joinpath(f"configs/{model}.yaml")))
-)
+model_cfg_path = args.model_cfg or config.get("model_cfg")
+model_cfg = OmegaConf.load(model_cfg_path or str(files("wavtts").joinpath(f"configs/{model}.yaml")))
 model_cls = get_class(f"wavtts.model.{model_cfg.model.backbone}")
 model_arc = model_cfg.model.arch
 cfm_kwargs = getattr(model_cfg.model, "cfm", {}) or {}
 
 if not ckpt_file:
-    ckpt_file = DEFAULT_CKPT_FILES.get(model, DEFAULT_CKPT_FILES[DEFAULT_MODEL])
+    ckpt_model_key = args.model or (
+        Path(model_cfg_path).stem if model_cfg_path and Path(model_cfg_path).stem in DEFAULT_CKPT_FILES else model
+    )
+    ckpt_file = DEFAULT_CKPT_FILES.get(ckpt_model_key, DEFAULT_CKPT_FILES[DEFAULT_MODEL])
 
 if ckpt_file.startswith(("hf://", "http://", "https://")):
     ckpt_file = str(cached_path(ckpt_file))

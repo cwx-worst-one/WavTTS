@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Main public training launcher for the current WavTTS training baseline.
 
-CONFIG_NAME="WavTTS"
+CONFIG_NAME="WavTTS"  # Use "WavTTS_v1" to train WavTTS v1 (NPM + Online REPA)
 DATASET_NAME="emilia"
 NUM_PROCESSES="8"
 NUM_MACHINES="1"
