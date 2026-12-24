@@ -29,7 +29,8 @@ WavTTS is an end-to-end zero-shot TTS framework that generates speech directly i
 
 ## 🚀 News
 
-- **[2026-06-03]**: We have released the WavTTS codebase along with the official 16 kHz checkpoint. Please note that this project is still under active development, and we will continue to roll out updates and improvements.
+- **[2026-12]**: 🎉 WavTTS has been accepted to **AAAI 2027**! We are also preparing to release **WavTTS v1**, which improves speaker similarity by mitigating speaker drift through Noisy Prompt Masking (NPM). Stay tuned!
+- **[2026-06]**: We have released the WavTTS codebase along with the official 16 kHz checkpoint.
 
 
 
