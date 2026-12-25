@@ -22,7 +22,7 @@
 WavTTS is an end-to-end zero-shot TTS framework that generates speech directly in the raw waveform space, without relying on intermediate acoustic representations such as mel-spectrograms, VAE latents, or codec tokens. Built on flow matching with DiT, WavTTS combines waveform patchification, multi-scale mel-spectrogram supervision, and optimized noise scheduling to achieve high-quality waveform generation. For more details, please refer to our paper: [WavTTS: Towards High-Quality Zero-Shot TTS via Direct Raw Waveform Modeling](https://arxiv.org/abs/2606.03455).
 
 <div align="center">
-  <img src="docs/static/images/wavtts_pipeline.png" alt="WavTTS pipeline" width="85%">
+  <img src="docs/static/images/WavTTS.png" alt="WavTTS pipeline" width="85%">
 </div>
 
 **Note:** This repository is based on [F5-TTS](https://github.com/SWivid/F5-TTS). For general usage, troubleshooting, and basic guidance, please refer to the original F5-TTS repository. The sections below outline workflows specific to WavTTS.
@@ -59,7 +59,7 @@ pip install -e .
 The official WavTTS checkpoints are available on Hugging Face: [WavTTS 🤗](https://huggingface.co/worstchan/WavTTS). Both checkpoints support 16 kHz zero-shot TTS inference and are downloaded automatically on first run:
 
 - **`WavTTS` (default)**: Original WavTTS checkpoint (`hf://worstchan/WavTTS/model_1200000.pt`, config `src/wavtts/configs/WavTTS.yaml`).
-- **`WavTTS_v1`**: WavTTS v1 with Noisy Prompt Masking (NPM) and online WavLM representation alignment (REPA) (`hf://worstchan/WavTTS/WavTTS_v1.pt`, config `src/wavtts/configs/WavTTS_v1.yaml`), which masks prompt positions in the noisy latent $x_t$ during training and inference to mitigate speaker drift and improve speaker similarity (REPA is training-only and adds no inference overhead).
+- **`WavTTS_v1`**: WavTTS v1 with Noisy Prompt Masking (NPM) and online WavLM representation alignment (REPA) (`hf://worstchan/WavTTS/WavTTS_v1.pt`, config `src/wavtts/configs/WavTTS_v1.yaml`).
 
 ## 🚀 Inference
 
