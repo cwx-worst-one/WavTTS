@@ -418,12 +418,15 @@ class Trainer:
 
                     global_update += 1
                     progress_bar.update(1)
-                    progress_bar.set_postfix(
-                        update=str(global_update), 
+                    postfix = dict(
+                        update=str(global_update),
                         aux_mel_loss=loss_dict["aux_mel_loss"].item(),
                         flow_loss=loss_dict["flow_loss"].item(),
-                        loss=loss.item()
+                        loss=loss.item(),
                     )
+                    if loss_dict.get("repa_ssl_feature_loss") is not None:
+                        postfix["repa_ssl_loss"] = loss_dict["repa_ssl_feature_loss"].item()
+                    progress_bar.set_postfix(**postfix)
 
                 if self.accelerator.is_local_main_process:
                     self.accelerator.log(
@@ -434,7 +437,11 @@ class Trainer:
                         self.accelerator.log({"flow_loss": loss_dict["flow_loss"].item()}, step=global_update)
                     if loss_dict["aux_mel_loss"] is not None:
                         self.accelerator.log({"aux_mel_loss": loss_dict["aux_mel_loss"].item()}, step=global_update)
-                    
+                    if loss_dict.get("repa_ssl_feature_loss") is not None:
+                        self.accelerator.log(
+                            {"repa_ssl_feature_loss": loss_dict["repa_ssl_feature_loss"].item()}, step=global_update
+                        )
+
                     if self.logger == "tensorboard":
                         self.writer.add_scalar("loss", loss.item(), global_update)
                         self.writer.add_scalar("lr", self.scheduler.get_last_lr()[0], global_update)
@@ -442,6 +449,10 @@ class Trainer:
                             self.writer.add_scalar("flow_loss", loss_dict["flow_loss"].item(), global_update)
                         if loss_dict["aux_mel_loss"] is not None:
                             self.writer.add_scalar("aux_mel_loss", loss_dict["aux_mel_loss"].item(), global_update)
+                        if loss_dict.get("repa_ssl_feature_loss") is not None:
+                            self.writer.add_scalar(
+                                "repa_ssl_feature_loss", loss_dict["repa_ssl_feature_loss"].item(), global_update
+                            )
 
                 if global_update % self.last_per_updates == 0 and self.accelerator.sync_gradients:
                     self.save_checkpoint(global_update, last=True)

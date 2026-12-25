@@ -20,6 +20,7 @@ from torch.nn.utils.rnn import pad_sequence
 from torchdiffeq import odeint
 
 from wavtts.model.modules import MelSpectrogramLoss
+from wavtts.model.ssl_feature import SSLFeatureExtractor
 from wavtts.model.utils import (
     exists,
     get_epss_timesteps,
@@ -27,6 +28,7 @@ from wavtts.model.utils import (
     list_str_to_idx,
     list_str_to_tensor,
     mask_from_frac_lengths,
+    masked_mean,
 )
 
 
@@ -58,6 +60,17 @@ class CFM(nn.Module):
         aux_mel_loss_masked: bool = True,
         sample_rate: int = 16000,
         latents_scale: float = 1.0,
+        mask_prompt_noisy_latent: bool = False,
+        use_repa_ssl_feature_loss: bool = False,
+        repa_ssl_feature_loss_weight: float = 0.0,
+        repa_ssl_feature_source: str = "online",  # "online" | "offline"
+        repa_ssl_model_path: str = "microsoft/wavlm-base-plus",
+        repa_ssl_layer_index: int = -1,
+        repa_ssl_target_sample_rate: int | None = None,
+        repa_ssl_trust_remote_code: bool = False,
+        repa_ssl_normalize: bool = False,
+        repa_ssl_use_attention_mask: bool = True,
+        repa_ssl_loss_mask: str = "target",  # "target" | "full"
     ):
         super().__init__()
 
@@ -98,7 +111,37 @@ class CFM(nn.Module):
         self.time_shift = time_shift
         self.t_eps = t_eps
         self.latents_scale = latents_scale
+        self.mask_prompt_noisy_latent = bool(mask_prompt_noisy_latent)
         self.target_sample_rate = sample_rate
+
+        # online / offline REPA SSL representation alignment loss
+        self.use_repa_ssl_feature_loss = bool(use_repa_ssl_feature_loss)
+        self.repa_ssl_feature_loss_weight = float(repa_ssl_feature_loss_weight)
+        self.repa_ssl_feature_source = repa_ssl_feature_source
+        if self.repa_ssl_feature_source not in {"offline", "online"}:
+            raise ValueError(
+                f"Unknown repa_ssl_feature_source={self.repa_ssl_feature_source!r}; "
+                "expected 'offline' or 'online'."
+            )
+        self.repa_ssl_loss_mask = repa_ssl_loss_mask
+        if self.repa_ssl_loss_mask not in {"target", "full"}:
+            raise ValueError(
+                f"Unknown repa_ssl_loss_mask={self.repa_ssl_loss_mask!r}; "
+                "expected 'target' or 'full'."
+            )
+        self.repa_ssl_extractor_kwargs = dict(
+            model_path=repa_ssl_model_path,
+            layer_index=repa_ssl_layer_index,
+            source_sample_rate=sample_rate,
+            target_sample_rate=repa_ssl_target_sample_rate,
+            trust_remote_code=repa_ssl_trust_remote_code,
+            normalize=repa_ssl_normalize,
+            freeze=True,
+            use_attention_mask=repa_ssl_use_attention_mask,
+        )
+        # Lazy, non-registered module: avoids inference overhead, EMA duplication,
+        # and saving frozen SSL weights in WavTTS checkpoints.
+        object.__setattr__(self, "repa_ssl_extractor", None)
         # aux mel loss
         self.use_aux_mel_loss = use_aux_mel_loss
         self.aux_mel_loss_masked = aux_mel_loss_masked
@@ -156,6 +199,45 @@ class CFM(nn.Module):
         while denom.ndim < z.ndim:
             denom = denom.unsqueeze(-1)
         return (x_pred - z) / denom
+
+    def _mask_prompt_noisy_latent_values(self, x, prompt_mask):
+        if not self.mask_prompt_noisy_latent or prompt_mask is None:
+            return x
+
+        if x.ndim == prompt_mask.ndim:
+            mask = prompt_mask
+        elif x.ndim == prompt_mask.ndim + 1:
+            if x.shape[:2] == prompt_mask.shape:
+                mask = prompt_mask.unsqueeze(-1)
+            else:
+                mask = prompt_mask.unsqueeze(0)
+        elif x.ndim == prompt_mask.ndim + 2:
+            mask = prompt_mask.unsqueeze(0).unsqueeze(-1)
+        else:
+            raise ValueError(f"Unsupported prompt mask shape {prompt_mask.shape} for latent shape {x.shape}")
+
+        return x.masked_fill(mask.to(device=x.device, dtype=torch.bool), 0.0)
+
+    def _align_repa_ssl_target_mask(self, rand_span_mask, lens, z_lens, z_time: int):
+        """Project the training target mask from waveform samples to SSL feature time steps."""
+        if rand_span_mask.ndim != 2:
+            raise ValueError(f"Expected rand_span_mask to be [B, T], got {rand_span_mask.shape}")
+
+        device = rand_span_mask.device
+        z_lens = z_lens.to(device=device, dtype=torch.long)
+        lens = lens.to(device=device, dtype=torch.long)
+
+        z_valid_mask = lens_to_mask(z_lens, length=z_time).to(device=device, dtype=torch.bool)
+        ssl_steps = torch.arange(z_time, device=device, dtype=torch.float32).unsqueeze(0) + 0.5
+        positions = ssl_steps * lens.clamp_min(1).unsqueeze(1).float() / z_lens.clamp_min(1).unsqueeze(1).float()
+        positions = positions.long().clamp_min(0)
+
+        max_valid_pos = lens.clamp_min(1).unsqueeze(1) - 1
+        max_available_pos = torch.full_like(max_valid_pos, rand_span_mask.shape[1] - 1)
+        positions = torch.minimum(positions, torch.minimum(max_valid_pos, max_available_pos))
+
+        target_mask = rand_span_mask.to(dtype=torch.bool).gather(1, positions)
+        return target_mask & z_valid_mask
 
     @torch.no_grad()
     def sample(
@@ -224,6 +306,7 @@ class CFM(nn.Module):
             cond = torch.zeros_like(cond)
 
         cond_mask = F.pad(cond_mask, (0, max_duration - cond_mask.shape[-1]), value=False)
+        prompt_noisy_mask = None if no_ref_audio else cond_mask
         step_cond = torch.where(cond_mask, cond, torch.zeros_like(cond))
 
         if batch > 1:
@@ -234,6 +317,7 @@ class CFM(nn.Module):
         # neural ode
 
         def fn(t, x):
+            x = self._mask_prompt_noisy_latent_values(x, prompt_noisy_mask)
             # at each step, conditioning is fixed
             # step_cond = torch.where(cond_mask, cond, torch.zeros_like(cond))
             def to_v(pred_x_or_v):
@@ -330,6 +414,8 @@ class CFM(nn.Module):
         *,
         lens: int["b"] | None = None,
         noise_scheduler: str | None = None,
+        zs: list[float["b n d"]] | None = None,
+        zs_lens: int["b"] | None = None,
     ):
         # handle raw waveform
         if inp.ndim != 2:
@@ -349,6 +435,21 @@ class CFM(nn.Module):
         if not exists(lens):  # if lens not acquired by trainer from collate_fn
             lens = torch.full((batch,), seq_len, device=device)
         mask = lens_to_mask(lens, length=seq_len)
+
+        if (
+            self.use_repa_ssl_feature_loss
+            and self.repa_ssl_feature_loss_weight > 0.0
+            and self.repa_ssl_feature_source == "online"
+        ):
+            if self.repa_ssl_extractor is None:
+                object.__setattr__(
+                    self,
+                    "repa_ssl_extractor",
+                    SSLFeatureExtractor(**self.repa_ssl_extractor_kwargs),
+                )
+            z_online, z_online_lens = self.repa_ssl_extractor(inp.detach(), lens)
+            zs = [z_online]
+            zs_lens = z_online_lens
 
         # get a random span to mask out for training conditionally
         frac_lengths = torch.zeros((batch,), device=self.device).float().uniform_(*self.frac_lengths_mask)
@@ -380,6 +481,8 @@ class CFM(nn.Module):
         t = time.unsqueeze(-1)
         φ = (1 - t) * x0 + t * x1
         flow = x1 - x0
+        prompt_noisy_mask = mask & ~rand_span_mask
+        φ = self._mask_prompt_noisy_latent_values(φ, prompt_noisy_mask)
 
         # only predict what is within the random mask span for infilling
         cond = torch.where(rand_span_mask, torch.zeros_like(x1), x1)
@@ -398,10 +501,10 @@ class CFM(nn.Module):
                 drop_text = False
 
         # apply mask will use more memory; might adjust batchsize or batchsampler long sequence threshold
-        raw_pred, *_ = self.transformer(
+        raw_pred, zs_tilde, *_ = self.transformer(
             x=φ, cond=cond, text=text, time=time,
             drop_audio_cond=drop_audio_cond, drop_text=drop_text, mask=mask,
-            lens=lens,
+            lens=lens, zs_lens=zs_lens,
         )
 
         # interpret prediction
@@ -451,11 +554,41 @@ class CFM(nn.Module):
                 **aux_mel_kwargs,
             )
             total_loss = total_loss + aux_mel_loss
-            
+
+        repa_ssl_feature_loss = None
+        if self.use_repa_ssl_feature_loss and self.repa_ssl_feature_loss_weight > 0.0:
+            if zs is None or zs_tilde is None:
+                raise ValueError(
+                    "REPA SSL feature loss is enabled, but alignment targets or projections are missing. "
+                    "Ensure model.arch.speech_align_depth > 0 and SSL features are provided or extracted online."
+                )
+            repa_ssl_feature_loss = torch.tensor(0.0, device=device)
+            repa_ssl_feature_loss_count = 0
+            for z, z_tilde_and_z_len in zip(zs, zs_tilde):
+                z_tilde, z_lens = z_tilde_and_z_len
+                z_lens = z_lens.to(device=device, dtype=torch.long)
+                if self.repa_ssl_loss_mask == "target":
+                    z_mask = self._align_repa_ssl_target_mask(rand_span_mask, lens, z_lens, z.shape[1])
+                else:
+                    z_mask = lens_to_mask(z_lens, length=z.shape[1]).to(device=device, dtype=torch.bool)
+                for j, (z_j, z_tilde_j) in enumerate(zip(z, z_tilde)):
+                    if not z_mask[j].any():
+                        continue
+                    cos_sim = F.cosine_similarity(z_j, z_tilde_j, dim=-1)
+                    repa_ssl_feature_loss = repa_ssl_feature_loss + masked_mean(
+                        1.0 - cos_sim, z_mask[j].to(dtype=cos_sim.dtype)
+                    )
+                    repa_ssl_feature_loss_count += 1
+            if repa_ssl_feature_loss_count > 0:
+                repa_ssl_feature_loss = repa_ssl_feature_loss / repa_ssl_feature_loss_count
+                total_loss = total_loss + self.repa_ssl_feature_loss_weight * repa_ssl_feature_loss
+
         loss_dict = {
             "total_loss": total_loss,
             "flow_loss": flow_loss,
             "aux_mel_loss": aux_mel_loss,
         }
+        if repa_ssl_feature_loss is not None:
+            loss_dict["repa_ssl_feature_loss"] = repa_ssl_feature_loss
 
         return total_loss, cond, v_pred, loss_dict

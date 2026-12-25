@@ -54,6 +54,7 @@ accelerate config
 
 # 2. Launch training
 # YAML configuration files are located under the src/wavtts/configs/ directory.
+# Use WavTTS.yaml for original WavTTS (default) or WavTTS_v1.yaml for WavTTS v1 (NPM + Online REPA).
 accelerate launch src/wavtts/train/train.py --config-name WavTTS.yaml
 
 # Example with inline overrides:

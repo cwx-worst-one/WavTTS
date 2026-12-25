@@ -874,3 +874,33 @@ class MelSpectrogramLoss(nn.Module):
             mask[i, start:end] = True
 
         return mask
+
+
+class SpeechAlignMLP(nn.Module):
+    def __init__(
+        self,
+        sampling_ratios: tuple[int, ...] | list[int],
+        in_channels: int,
+        channels: int,
+        out_channels: int,
+        groups: int = 1,
+    ):
+        super().__init__()
+        self.sampling_ratios = sampling_ratios
+        model = nn.ModuleList([])
+        if len(sampling_ratios) > 0:
+            for i, _ in enumerate(sampling_ratios):
+                module = nn.Conv1d(in_channels if i == 0 else channels, channels, 3, 1, 1)
+                norm = nn.GroupNorm(groups, channels)
+                act = nn.Mish()
+                model.extend([module, norm, act])
+        model.append(nn.Conv1d(channels, out_channels, 1, 1))
+        self.model = nn.Sequential(*model)
+
+    def forward(self, x, ylens):
+        # x in (B, T, D)
+        mask = lens_to_mask(ylens).unsqueeze(-1)
+        x = F.interpolate(x.transpose(1, 2).contiguous(), size=ylens.max(), mode="linear")
+        out = self.model(x).transpose(1, 2).contiguous()
+        olens = ylens
+        return out * mask, olens
